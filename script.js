@@ -10,6 +10,7 @@ let activeMemoryId = null;
 const memoriesGrid = document.getElementById('memoriesGrid');
 const emptyState = document.getElementById('emptyState');
 const memoryCount = document.getElementById('memoryCount');
+const memoryCountNumber = document.getElementById('memoryCountNumber');
 const searchInput = document.getElementById('searchInput');
 
 const uploadModal = document.getElementById('uploadModal');
@@ -95,14 +96,14 @@ function formatMemoryDate(dateStr, fallbackTimestamp) {
     if (!Number.isNaN(parsed.getTime())) {
       return parsed.toLocaleDateString(undefined, {
         year: 'numeric',
-        month: 'short',
+        month: 'long',
         day: 'numeric'
       });
     }
   }
   return new Date(fallbackTimestamp).toLocaleDateString(undefined, {
     year: 'numeric',
-    month: 'short',
+    month: 'long',
     day: 'numeric'
   });
 }
@@ -124,7 +125,8 @@ function renderMemories() {
     m.description.toLowerCase().includes(term)
   );
 
-  memoryCount.textContent = `${list.length} ${list.length === 1 ? 'memory' : 'memories'}`;
+  memoryCountNumber.textContent = memories.length;
+  memoryCount.textContent = `${list.length} ${list.length === 1 ? 'memory' : 'memories'} shown`;
 
   if (list.length === 0) {
     memoriesGrid.innerHTML = '';
