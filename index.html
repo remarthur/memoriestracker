@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LexiVault — Visual Dictionary & Memory Library</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- Header & Navigation -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-icon">✦</div>
+        <div>
+          <h1>LexiVault</h1>
+          <p class="subtitle">Visual Dictionary & Memory Archive</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="exportBtn" class="btn btn-ghost" title="Download Backup">
+          <span>↓ Backup</span>
+        </button>
+        <label for="importInput" class="btn btn-ghost" title="Restore Backup">
+          <span>↑ Restore</span>
+          <input type="file" id="importInput" accept=".json" hidden />
+        </label>
+        <button id="openModalBtn" class="btn btn-primary">
+          <span>+ Add Entry</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="container">
+    <!-- Search & Filter Bar -->
+    <section class="controls-bar">
+      <div class="search-wrapper">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input 
+          type="text" 
+          id="searchInput" 
+          placeholder="Search words, memories, meanings, or tags..." 
+          autocomplete="off"
+        />
+      </div>
+
+      <div class="filter-pills" id="filterPills">
+        <button class="pill active" data-filter="all">All Entries</button>
+        <button class="pill" data-filter="memory">📸 Memories</button>
+        <button class="pill" data-filter="dictionary">📖 Dictionary</button>
+        <button class="pill" data-filter="concept">💡 Concepts</button>
+      </div>
+    </section>
+
+    <!-- Stats Strip -->
+    <div class="stats-bar">
+      <span id="entryCount">0 entries saved</span>
+      <span class="storage-badge">● Saved locally on device</span>
+    </div>
+
+    <!-- Cards Grid -->
+    <section id="vaultGrid" class="vault-grid">
+      <!-- Cards injected dynamically via JS -->
+    </section>
+
+    <!-- Empty State -->
+    <div id="emptyState" class="empty-state hidden">
+      <div class="empty-illustration">🖼️</div>
+      <h2>Your vault is waiting</h2>
+      <p>Capture a photo memory, save a rare word with an image, or build your personal visual dictionary.</p>
+      <button id="emptyAddBtn" class="btn btn-primary">+ Create Your First Entry</button>
+    </div>
+  </main>
+
+  <!-- Add / Edit Entry Modal -->
+  <div id="entryModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modalTitle">New Vault Entry</h2>
+        <button id="closeModalBtn" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+
+      <form id="entryForm">
+        <!-- Image Upload Area -->
+        <div class="form-group">
+          <label class="drop-zone" id="dropZone" for="imageInput">
+            <img id="imagePreview" class="image-preview hidden" alt="Preview" />
+            <div id="dropPrompt" class="drop-prompt">
+              <span class="upload-icon">📷</span>
+              <p><strong>Tap to choose a photo</strong> or drag & drop</p>
+              <small>Supports phone camera roll, screenshots, or artwork</small>
+            </div>
+            <input type="file" id="imageInput" accept="image/*" hidden />
+          </label>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="entryTitle">Word / Memory Title *</label>
+            <input type="text" id="entryTitle" placeholder="e.g., Petrichor or Sunset at Baywalk" required />
+          </div>
+
+          <div class="form-group">
+            <label for="entryCategory">Category</label>
+            <select id="entryCategory">
+              <option value="memory">📸 Memory</option>
+              <option value="dictionary">📖 Dictionary Word</option>
+              <option value="concept">💡 Concept / Note</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="entryPhonetic">Pronunciation / Date / Subtitle (Optional)</label>
+          <input type="text" id="entryPhonetic" placeholder="e.g., /ˈpeˌtrīkôr/ or December 9, 2026" />
+        </div>
+
+        <div class="form-group">
+          <label for="entryMeaning">Definition / Story / Notes *</label>
+          <textarea id="entryMeaning" rows="4" placeholder="Write the meaning of the word, or the story behind this photo..." required></textarea>
+        </div>
+
+        <div class="form-group">
+          <label for="entryTags">Tags (comma separated)</label>
+          <input type="text" id="entryTags" placeholder="e.g., travel, vocabulary, favorite, 2026" />
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="cancelModalBtn" class="btn btn-ghost">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save to Vault</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Fullscreen Detail View Modal -->
+  <div id="detailModal" class="modal-backdrop hidden">
+    <div class="modal-card detail-card">
+      <button id="closeDetailBtn" class="icon-btn floating-close" aria-label="Close">✕</button>
+      <div id="detailImageWrapper" class="detail-image-wrapper">
+        <img id="detailImage" src="" alt="" />
+      </div>
+      <div class="detail-body">
+        <div class="detail-meta">
+          <span id="detailBadge" class="badge">Memory</span>
+          <span id="detailDate" class="detail-date"></span>
+        </div>
+        <h2 id="detailTitle" class="detail-title"></h2>
+        <p id="detailPhonetic" class="detail-phonetic"></p>
+        <p id="detailMeaning" class="detail-meaning"></p>
+        <div id="detailTags" class="tag-list"></div>
+        <div class="detail-actions">
+          <button id="deleteEntryBtn" class="btn btn-danger">Delete Entry</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
