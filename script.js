@@ -1,348 +1,252 @@
-// IndexedDB Setup for high-capacity photo & dictionary storage
-const DB_NAME = 'LexiVaultDB';
+const DB_NAME = 'PhotoMemoriesDB';
 const DB_VERSION = 1;
-const STORE_NAME = 'entries';
+const STORE_NAME = 'memories';
 
 let db;
-let allEntries = [];
-let activeFilter = 'all';
-let currentImageBase64 = '';
-let selectedEntryId = null;
+let memories = [];
+let currentPhotoData = '';
+let activeMemoryId = null;
 
-// DOM Elements
-const vaultGrid = document.getElementById('vaultGrid');
+const memoriesGrid = document.getElementById('memoriesGrid');
 const emptyState = document.getElementById('emptyState');
-const entryCount = document.getElementById('entryCount');
+const memoryCount = document.getElementById('memoryCount');
 const searchInput = document.getElementById('searchInput');
-const filterPills = document.getElementById('filterPills');
 
-// Modal Elements
-const entryModal = document.getElementById('entryModal');
-const entryForm = document.getElementById('entryForm');
-const imageInput = document.getElementById('imageInput');
-const imagePreview = document.getElementById('imagePreview');
-const dropPrompt = document.getElementById('dropPrompt');
-const dropZone = document.getElementById('dropZone');
+const uploadModal = document.getElementById('uploadModal');
+const memoryForm = document.getElementById('memoryForm');
+const photoInput = document.getElementById('photoInput');
+const photoPreview = document.getElementById('photoPreview');
+const dropzonePlaceholder = document.getElementById('dropzonePlaceholder');
+const photoDropzone = document.getElementById('photoDropzone');
+const memoryDateInput = document.getElementById('memoryDate');
 
-// Detail Modal Elements
-const detailModal = document.getElementById('detailModal');
+const viewModal = document.getElementById('viewModal');
 
-// 1. Initialize IndexedDB
-function initDB() {
+function openDatabase() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-
-    request.onupgradeneeded = (event) => {
-      const database = event.target.result;
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = (e) => {
+      const database = e.target.result;
       if (!database.objectStoreNames.contains(STORE_NAME)) {
         database.createObjectStore(STORE_NAME, { keyPath: 'id' });
       }
     };
-
-    request.onsuccess = (event) => {
-      db = event.target.result;
-      resolve(db);
-    };
-
-    request.onerror = (event) => {
-      console.error('IndexedDB error:', event.target.error);
-      reject(event.target.error);
-    };
+    req.onsuccess = (e) => resolve(e.target.result);
+    req.onerror = (e) => reject(e.target.error);
   });
 }
 
-// 2. Database CRUD Helpers
-function getAllEntriesFromDB() {
+function getAllMemories() {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readonly');
-    const store = tx.objectStore(STORE_NAME);
-    const req = store.getAll();
+    const req = tx.objectStore(STORE_NAME).getAll();
     req.onsuccess = () => resolve(req.result.sort((a, b) => b.createdAt - a.createdAt));
     req.onerror = () => reject(req.error);
   });
 }
 
-function saveEntryToDB(entry) {
+function putMemory(item) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
-    const store = tx.objectStore(STORE_NAME);
-    const req = store.put(entry);
+    const req = tx.objectStore(STORE_NAME).put(item);
     req.onsuccess = () => resolve();
     req.onerror = () => reject(req.error);
   });
 }
 
-function deleteEntryFromDB(id) {
+function removeMemory(id) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
-    const store = tx.objectStore(STORE_NAME);
-    const req = store.delete(id);
+    const req = tx.objectStore(STORE_NAME).delete(id);
     req.onsuccess = () => resolve();
     req.onerror = () => reject(req.error);
   });
 }
 
-// 3. Compress & Resize Image so phone photos load fast & save space
-function compressImage(file, maxWidth = 1000, quality = 0.82) {
-  return new Promise((resolve) => {
+function resizePhoto(file, maxWidth = 1080, quality = 0.82) {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = (ev) => {
       const img = new Image();
       img.onload = () => {
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-
+        let { width, height } = img;
         if (width > maxWidth) {
           height = Math.round((height * maxWidth) / width);
           width = maxWidth;
         }
-
+        const canvas = document.createElement('canvas');
         canvas.width = width;
         canvas.height = height;
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, width, height);
         resolve(canvas.toDataURL('image/jpeg', quality));
       };
-      img.src = e.target.result;
+      img.onerror = reject;
+      img.src = ev.target.result;
     };
+    reader.onerror = reject;
     reader.readAsDataURL(file);
   });
 }
 
-// 4. Seed Starter Entries on First Visit
-async function seedStarterData() {
-  const existing = await getAllEntriesFromDB();
-  if (existing.length > 0) return existing;
-
-  const starters = [
-    {
-      id: 'starter-1',
-      title: 'Apricity',
-      category: 'dictionary',
-      phonetic: '/əˈprɪsɪti/ • noun',
-      meaning: 'The warmth of the sun in winter. A rare, comforting word for that crisp golden sunlight you feel on a chilly morning.',
-      tags: ['vocabulary', 'sunlight', 'aesthetic'],
-      image: '',
-      createdAt: Date.now()
-    },
-    {
-      id: 'starter-2',
-      title: 'Welcome to Your Vault',
-      category: 'memory',
-      phonetic: 'Personal Archive',
-      meaning: 'Tap "+ Add Entry" at the top to upload photos from your phone or computer, save definitions, and build your personal memory library.',
-      tags: ['guide', 'memories'],
-      image: '',
-      createdAt: Date.now() - 1000
+function formatMemoryDate(dateStr, fallbackTimestamp) {
+  if (dateStr) {
+    const parsed = new Date(dateStr + 'T00:00:00');
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric'
+      });
     }
-  ];
-
-  for (const item of starters) {
-    await saveEntryToDB(item);
   }
-  return starters;
+  return new Date(fallbackTimestamp).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric'
+  });
 }
 
-// 5. Render Vault Grid
-function renderVault() {
-  const query = searchInput.value.trim().toLowerCase();
+function escapeText(str) {
+  return String(str).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[ch]));
+}
 
-  const filtered = allEntries.filter((item) => {
-    const matchesCategory = activeFilter === 'all' || item.category === activeFilter;
-    const matchesSearch =
-      item.title.toLowerCase().includes(query) ||
-      item.meaning.toLowerCase().includes(query) ||
-      (item.phonetic && item.phonetic.toLowerCase().includes(query)) ||
-      item.tags.some((t) => t.toLowerCase().includes(query));
+function renderMemories() {
+  const term = searchInput.value.trim().toLowerCase();
+  const list = memories.filter((m) =>
+    m.title.toLowerCase().includes(term) ||
+    m.description.toLowerCase().includes(term)
+  );
 
-    return matchesCategory && matchesSearch;
-  });
+  memoryCount.textContent = `${list.length} ${list.length === 1 ? 'memory' : 'memories'}`;
 
-  entryCount.textContent = `${filtered.length} ${filtered.length === 1 ? 'entry' : 'entries'} shown`;
-
-  if (filtered.length === 0) {
-    vaultGrid.innerHTML = '';
+  if (list.length === 0) {
+    memoriesGrid.innerHTML = '';
     emptyState.classList.remove('hidden');
     return;
   }
 
   emptyState.classList.add('hidden');
 
-  const categoryLabels = {
-    memory: '📸 Memory',
-    dictionary: '📖 Dictionary',
-    concept: '💡 Concept'
-  };
+  memoriesGrid.innerHTML = list.map((m) => `
+    <article class="memory-card" data-id="${escapeText(m.id)}">
+      <div class="memory-photo-wrap">
+        <img src="${m.photo}" alt="${escapeText(m.title)}" loading="lazy" />
+      </div>
+      <div class="memory-body">
+        <span class="memory-date">${escapeText(formatMemoryDate(m.date, m.createdAt))}</span>
+        <h3 class="memory-title">${escapeText(m.title)}</h3>
+        <p class="memory-desc">${escapeText(m.description)}</p>
+      </div>
+    </article>
+  `).join('');
 
-  vaultGrid.innerHTML = filtered
-    .map((item) => {
-      const initial = item.title.charAt(0).toUpperCase();
-      const mediaHTML = item.image
-        ? `<img src="${item.image}" alt="${escapeHTML(item.title)}" loading="lazy" />`
-        : `<div class="card-placeholder-art">${escapeHTML(initial)}</div>`;
-
-      const tagsHTML = item.tags
-        .slice(0, 3)
-        .map((tag) => `<span class="tag">#${escapeHTML(tag)}</span>`)
-        .join('');
-
-      return `
-        <article class="vault-card" data-id="${item.id}">
-          <div class="card-img-box">
-            ${mediaHTML}
-            <span class="card-badge">${categoryLabels[item.category] || 'Entry'}</span>
-          </div>
-          <div class="card-content">
-            <h3 class="card-title">${escapeHTML(item.title)}</h3>
-            ${item.phonetic ? `<div class="card-phonetic">${escapeHTML(item.phonetic)}</div>` : ''}
-            <p class="card-meaning">${escapeHTML(item.meaning)}</p>
-            <div class="tag-list">${tagsHTML}</div>
-          </div>
-        </article>
-      `;
-    })
-    .join('');
-
-  // Attach click listeners to open detail modal
-  document.querySelectorAll('.vault-card').forEach((card) => {
-    card.addEventListener('click', () => openDetailModal(card.dataset.id));
+  document.querySelectorAll('.memory-card').forEach((card) => {
+    card.addEventListener('click', () => openViewModal(card.dataset.id));
   });
 }
 
-// 6. Modal Handlers
-function openAddModal() {
-  entryForm.reset();
-  currentImageBase64 = '';
-  imagePreview.src = '';
-  imagePreview.classList.add('hidden');
-  dropPrompt.classList.remove('hidden');
-  entryModal.classList.remove('hidden');
+function openUploadModal() {
+  memoryForm.reset();
+  memoryDateInput.value = new Date().toISOString().slice(0, 10);
+  currentPhotoData = '';
+  photoPreview.src = '';
+  photoPreview.classList.add('hidden');
+  dropzonePlaceholder.classList.remove('hidden');
+  uploadModal.classList.remove('hidden');
 }
 
-function closeAddModal() {
-  entryModal.classList.add('hidden');
+function closeUploadModal() {
+  uploadModal.classList.add('hidden');
 }
 
-function openDetailModal(id) {
-  const item = allEntries.find((e) => e.id === id);
+function openViewModal(id) {
+  const item = memories.find((m) => m.id === id);
   if (!item) return;
 
-  selectedEntryId = id;
-  const categoryLabels = {
-    memory: '📸 Memory',
-    dictionary: '📖 Dictionary',
-    concept: '💡 Concept'
-  };
+  activeMemoryId = id;
+  document.getElementById('viewPhoto').src = item.photo;
+  document.getElementById('viewPhoto').alt = item.title;
+  document.getElementById('viewDate').textContent = formatMemoryDate(item.date, item.createdAt);
+  document.getElementById('viewTitle').textContent = item.title;
+  document.getElementById('viewDescription').textContent = item.description;
+  viewModal.classList.remove('hidden');
+}
 
-  const imgWrapper = document.getElementById('detailImageWrapper');
-  const detailImg = document.getElementById('detailImage');
+function closeViewModal() {
+  viewModal.classList.add('hidden');
+  activeMemoryId = null;
+}
 
-  if (item.image) {
-    detailImg.src = item.image;
-    imgWrapper.classList.remove('hidden');
-  } else {
-    imgWrapper.classList.add('hidden');
+async function handleSelectedPhoto(file) {
+  if (!file || !file.type.startsWith('image/')) return;
+  currentPhotoData = await resizePhoto(file);
+  photoPreview.src = currentPhotoData;
+  photoPreview.classList.remove('hidden');
+  dropzonePlaceholder.classList.add('hidden');
+}
+
+photoInput.addEventListener('change', (e) => {
+  if (e.target.files[0]) handleSelectedPhoto(e.target.files[0]);
+});
+
+photoDropzone.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  photoDropzone.classList.add('dragover');
+});
+
+photoDropzone.addEventListener('dragleave', () => photoDropzone.classList.remove('dragover'));
+
+photoDropzone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  photoDropzone.classList.remove('dragover');
+  if (e.dataTransfer.files[0]) handleSelectedPhoto(e.dataTransfer.files[0]);
+});
+
+memoryForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!currentPhotoData) {
+    alert('Please choose a photo first.');
+    return;
   }
 
-  document.getElementById('detailBadge').textContent = categoryLabels[item.category] || 'Entry';
-  document.getElementById('detailDate').textContent = new Date(item.createdAt).toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric'
-  });
-  document.getElementById('detailTitle').textContent = item.title;
-  document.getElementById('detailPhonetic').textContent = item.phonetic || '';
-  document.getElementById('detailMeaning').textContent = item.meaning;
-  document.getElementById('detailTags').innerHTML = item.tags
-    .map((tag) => `<span class="tag">#${escapeHTML(tag)}</span>`)
-    .join('');
-
-  detailModal.classList.remove('hidden');
-}
-
-function closeDetailModal() {
-  detailModal.classList.add('hidden');
-  selectedEntryId = null;
-}
-
-// 7. Image Selection & Drag/Drop
-async function handleImageFile(file) {
-  if (!file || !file.type.startsWith('image/')) return;
-  currentImageBase64 = await compressImage(file);
-  imagePreview.src = currentImageBase64;
-  imagePreview.classList.remove('hidden');
-  dropPrompt.classList.add('hidden');
-}
-
-imageInput.addEventListener('change', (e) => {
-  if (e.target.files[0]) handleImageFile(e.target.files[0]);
-});
-
-dropZone.addEventListener('dragover', (e) => {
-  e.preventDefault();
-  dropZone.classList.add('dragover');
-});
-
-dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
-
-dropZone.addEventListener('drop', (e) => {
-  e.preventDefault();
-  dropZone.classList.remove('dragover');
-  if (e.dataTransfer.files[0]) handleImageFile(e.dataTransfer.files[0]);
-});
-
-// 8. Form Submission
-entryForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-
-  const title = document.getElementById('entryTitle').value.trim();
-  const category = document.getElementById('entryCategory').value;
-  const phonetic = document.getElementById('entryPhonetic').value.trim();
-  const meaning = document.getElementById('entryMeaning').value.trim();
-  const rawTags = document.getElementById('entryTags').value;
-
-  const tags = rawTags
-    .split(',')
-    .map((t) => t.trim().replace(/^#/, ''))
-    .filter(Boolean);
-
-  const newEntry = {
-    id: 'entry-' + Date.now(),
-    title,
-    category,
-    phonetic,
-    meaning,
-    tags,
-    image: currentImageBase64,
+  const entry = {
+    id: 'mem-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+    title: document.getElementById('memoryTitle').value.trim(),
+    date: memoryDateInput.value,
+    description: document.getElementById('memoryDescription').value.trim(),
+    photo: currentPhotoData,
     createdAt: Date.now()
   };
 
-  await saveEntryToDB(newEntry);
-  allEntries = await getAllEntriesFromDB();
-  renderVault();
-  closeAddModal();
+  await putMemory(entry);
+  memories = await getAllMemories();
+  renderMemories();
+  closeUploadModal();
 });
 
-// 9. Delete Entry
-document.getElementById('deleteEntryBtn').addEventListener('click', async () => {
-  if (!selectedEntryId) return;
-  if (confirm('Remove this entry from your vault?')) {
-    await deleteEntryFromDB(selectedEntryId);
-    allEntries = await getAllEntriesFromDB();
-    renderVault();
-    closeDetailModal();
+document.getElementById('deleteMemoryBtn').addEventListener('click', async () => {
+  if (!activeMemoryId) return;
+  if (confirm('Delete this photo memory?')) {
+    await removeMemory(activeMemoryId);
+    memories = await getAllMemories();
+    renderMemories();
+    closeViewModal();
   }
 });
 
-// 10. Backup & Restore (Export / Import JSON)
 document.getElementById('exportBtn').addEventListener('click', () => {
-  const dataStr = JSON.stringify(allEntries, null, 2);
-  const blob = new Blob([dataStr], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify(memories, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `lexivault-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `photo-memories-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   URL.revokeObjectURL(url);
 });
@@ -352,66 +256,42 @@ document.getElementById('importInput').addEventListener('change', (e) => {
   if (!file) return;
 
   const reader = new FileReader();
-  reader.onload = async (event) => {
+  reader.onload = async (ev) => {
     try {
-      const imported = JSON.parse(event.target.result);
-      if (!Array.isArray(imported)) throw new Error('Invalid backup file');
-
-      for (const item of imported) {
-        if (item.id && item.title) {
-          await saveEntryToDB(item);
+      const parsed = JSON.parse(ev.target.result);
+      if (!Array.isArray(parsed)) throw new Error('Invalid format');
+      for (const item of parsed) {
+        if (item && item.id && item.title && item.photo) {
+          await putMemory(item);
         }
       }
-      allEntries = await getAllEntriesFromDB();
-      renderVault();
-      alert(`Successfully restored ${imported.length} entries!`);
-    } catch (err) {
-      alert('Could not read backup file. Make sure it is a valid LexiVault JSON export.');
+      memories = await getAllMemories();
+      renderMemories();
+      alert('Backup restored!');
+    } catch {
+      alert('Could not restore that file.');
     }
   };
   reader.readAsText(file);
+  e.target.value = '';
 });
 
-// 11. Search & Filter Listeners
-searchInput.addEventListener('input', renderVault);
+searchInput.addEventListener('input', renderMemories);
+document.getElementById('openUploadBtn').addEventListener('click', openUploadModal);
+document.getElementById('emptyUploadBtn').addEventListener('click', openUploadModal);
+document.getElementById('closeUploadBtn').addEventListener('click', closeUploadModal);
+document.getElementById('cancelUploadBtn').addEventListener('click', closeUploadModal);
+document.getElementById('closeViewBtn').addEventListener('click', closeViewModal);
 
-filterPills.addEventListener('click', (e) => {
-  if (!e.target.classList.contains('pill')) return;
-  document.querySelectorAll('.pill').forEach((p) => p.classList.remove('active'));
-  e.target.classList.add('active');
-  activeFilter = e.target.dataset.filter;
-  renderVault();
+uploadModal.addEventListener('click', (e) => {
+  if (e.target === uploadModal) closeUploadModal();
+});
+viewModal.addEventListener('click', (e) => {
+  if (e.target === viewModal) closeViewModal();
 });
 
-// Button Bindings
-document.getElementById('openModalBtn').addEventListener('click', openAddModal);
-document.getElementById('emptyAddBtn').addEventListener('click', openAddModal);
-document.getElementById('closeModalBtn').addEventListener('click', closeAddModal);
-document.getElementById('cancelModalBtn').addEventListener('click', closeAddModal);
-document.getElementById('closeDetailBtn').addEventListener('click', closeDetailModal);
-
-// Close modals when clicking outside card
-entryModal.addEventListener('click', (e) => {
-  if (e.target === entryModal) closeAddModal();
-});
-detailModal.addEventListener('click', (e) => {
-  if (e.target === detailModal) closeDetailModal();
-});
-
-// Security helper against XSS
-function escapeHTML(str) {
-  return str.replace(/[&<>"']/g, (m) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;'
-  }[m]));
-}
-
-// App Boot
-(async function startApp() {
-  await initDB();
-  allEntries = await seedStarterData();
-  renderVault();
+(async function init() {
+  db = await openDatabase();
+  memories = await getAllMemories();
+  renderMemories();
 })();
